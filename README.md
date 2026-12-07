@@ -13,7 +13,7 @@ Automatizovaná pipeline pro bleskovou analýzu, segmentaci a export nahrávek z
 1. aktivuj virtuální prostředí: `source venv/bin/activate` (nebo použij přímo `python3`)
 2. vlož záznam ze zkoušky do `data/input/` (podporovány jsou formáty jako `.mp3`, `.m4a`, `.wav` apod.).
 3. spusť analýzu: `python3 rehearsal_processor.py --input data/input/zkouska.mp3 --outdir data/output --mode analyze`
-   - *Poznámka: Analýza celého souboru trvá jen několik vteřin. Data se ukládají do cache pro instantní opakované ladění.*
+   - *Poznámka: Analýza celého souboru trvá jen několik vteřin. Data se ukládají do cache pro každý vstupní soubor zvlášť (`<nazev>_audio_cache_v5.pkl`) a při změně souboru se automaticky přepočítají. Pro vynucení nového výpočtu použij přepínač `--no-cache`.*
 4. zkontroluj vygenerované štítky `data/output/labels.txt` v Audacity.
 5. v Audacity si vizuálně posuň a uprav hrany bloků. U skladeb, které chceš exportovat, přepiš výchozí štítek "BLOK" alespoň na rychlý pracovní název (např. "a", "x" nebo hrubý název). Ty úseky, které chceš zahodit (ladění, pauzy), ponech s původním textem "BLOK" nebo je smaž. Následně štítky vyexportuj (`Soubor -> Export Other -> Export Labels...`) např. jako `final_labels.txt`.
 6. otevři `final_labels.txt` v běžném textovém editoru (např. VS Code, Poznámkový blok) a v klidu dočisti pracovní názvy do finální podoby (např. "01 Heartbreaker").
@@ -22,7 +22,7 @@ Automatizovaná pipeline pro bleskovou analýzu, segmentaci a export nahrávek z
 7. spusť export: `python3 rehearsal_processor.py --input data/input/zkouska.mp3 --outdir data/output --mode export --labels data/output/final_labels.txt --artist "Název Mojí Kapely"`
 
 ## Ladění detekce (v `rehearsal_processor.py`)
-- `threshold = music_peak * 0.15`: Práh, od kterého se hraje (aktuálně 15 % vrcholné hudební hlasitosti). *(Po úpravě je nutné smazat soubor s cache `*.pkl`)*
+- `threshold = music_peak * 0.15`: Práh, od kterého se hraje (aktuálně 15 % vrcholné hudební hlasitosti). *(Po úpravě spusť analýzu s přepínačem `--no-cache` nebo smaž soubor s cache `*.pkl`)*
 - `merge_tolerance_sec=4.0`: Jak dlouhou pauzu skript přejde, než stopu rozdělí.
 - `min_duration_sec=45.0`: Skladby kratší než 45 vteřin se vyhodnotí jako ladění a zahodí.
 - `padding_sec=4.0`: Každý blok skript roztáhne na začátku a na konci o 4 vteřiny, aby řez působil lidsky a neustřihl dozvuk činelů.

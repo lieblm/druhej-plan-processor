@@ -24,23 +24,48 @@ logging.basicConfig(
 logger = logging.getLogger("RehearsalProcessor")
 
 class RehearsalProcessor:
-    def __init__(self, input_file: str, output_dir: str):
+    def __init__(self, input_file: str, output_dir: str, use_cache: bool = True):
         self.input_file = input_file
         self.output_dir = output_dir
+        self.use_cache = use_cache
         self.sr = 11025 # Nižší vzorkovací frekvence pro extrémně rychlou analýzu hlasitosti
         self.hop_length = 512
         
         if not os.path.exists(output_dir):
             os.makedirs(output_dir)
             
-        self.audio_cache = os.path.join(self.output_dir, "audio_analysis_cache_v4.pkl")
+        input_stem = os.path.splitext(os.path.basename(self.input_file))[0]
+        safe_stem = re.sub(r'[^A-Za-z0-9._-]', '_', input_stem)
+        self.audio_cache = os.path.join(self.output_dir, f"{safe_stem}_audio_cache_v5.pkl")
+
+    def _get_input_metadata(self) -> dict:
+        stat = os.stat(self.input_file)
+        return {
+            "source_name": os.path.basename(self.input_file),
+            "file_size": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+            "sr": self.sr,
+            "hop_length": self.hop_length,
+        }
 
     def analyze_audio(self) -> pd.DataFrame:
         """Krok 1: Extrémně rychlé generování RMS pro detekci kandidátních hranic."""
-        if os.path.exists(self.audio_cache):
-            logger.info("Načítám analyzovaná audio data z lokální cache...")
-            with open(self.audio_cache, 'rb') as f:
-                return pickle.load(f)
+        expected_meta = self._get_input_metadata()
+
+        if self.use_cache and os.path.exists(self.audio_cache):
+            try:
+                with open(self.audio_cache, 'rb') as f:
+                    cached = pickle.load(f)
+                if (
+                    isinstance(cached, dict)
+                    and cached.get("metadata") == expected_meta
+                    and isinstance(cached.get("df"), pd.DataFrame)
+                ):
+                    logger.info(f"Načítám analyzovaná audio data z lokální cache: {self.audio_cache}")
+                    return cached["df"]
+                logger.info("Lokální cache neodpovídá aktuálnímu vstupnímu souboru nebo parametrům. Spouštím novou analýzu...")
+            except Exception as exc:
+                logger.warning(f"Nepodařilo se načíst lokální cache ({exc}). Spouštím novou analýzu...")
 
         logger.info(f"Načítám audio (rychlý režim): {self.input_file}")
         # Načteme s mnohem nižší vzorkovací frekvencí (11025 Hz), protože pro analýzu hlasitosti nepotřebujeme detaily
@@ -61,9 +86,9 @@ class RehearsalProcessor:
         df['is_active'] = df['rms'] > threshold
         
         with open(self.audio_cache, 'wb') as f:
-            pickle.dump(df, f)
+            pickle.dump({"metadata": expected_meta, "df": df}, f)
             
-        logger.info("Audio analýza dokončena a uložena do cache.")
+        logger.info(f"Audio analýza dokončena a uložena do cache: {self.audio_cache}")
         return df
 
     def extract_music_segments(self, df: pd.DataFrame, merge_tolerance_sec: float, min_duration_sec: float) -> list:
@@ -205,15 +230,16 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=['analyze', 'export'], required=True, help="Režim: 'analyze' nebo 'export'")
     parser.add_argument("--labels", help="Cesta k upravenému labels.txt (povinné pro režim 'export')")
     parser.add_argument("--artist", default="Unknown Artist", help="Název kapely pro ID3 tagy (při exportu)")
+    parser.add_argument("--no-cache", action="store_true", help="Ignoruje lokální cache a vynutí novou analýzu")
     
     args = parser.parse_args()
-    processor = RehearsalProcessor(input_file=args.input, output_dir=args.outdir)
+    processor = RehearsalProcessor(input_file=args.input, output_dir=args.outdir, use_cache=not args.no_cache)
     
     if args.mode == 'analyze':
         audio_data = processor.analyze_audio()
         label_file = os.path.join(args.outdir, "labels.txt")
         processor.generate_label_track(audio_data, label_file)
-        logger.info("Analýza ukončena z lokální cache za zlomek vteřiny.")
+        logger.info("Analýza dokončena.")
         
     elif args.mode == 'export':
         if not args.labels:
